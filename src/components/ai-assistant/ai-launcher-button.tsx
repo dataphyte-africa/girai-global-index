@@ -2,15 +2,18 @@
 
 import { motion } from "motion/react";
 import { Sparkles } from "lucide-react";
+import type { Ref } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export function AiLauncherButton({
   onClick,
   className,
+  ref,
 }: {
   onClick: () => void;
   className?: string;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   return (
     <motion.div
@@ -28,6 +31,7 @@ export function AiLauncherButton({
         aria-label="Open GIRAI Assistant"
         className="relative size-14 rounded-full border border-primary/20 bg-gradient-to-br from-primary to-primary/85 shadow-lg shadow-primary/25"
         onClick={onClick}
+        ref={ref}
         size="icon"
       >
         <Sparkles className="size-5 text-primary-foreground" />

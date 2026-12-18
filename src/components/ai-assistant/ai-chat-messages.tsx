@@ -1,5 +1,6 @@
 "use client";
 
+import { Flag } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Reasoning,
@@ -8,9 +9,11 @@ import {
 } from "@/components/ai-elements/reasoning";
 import {
   Message,
+  MessageActions,
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
+import { Button } from "@/components/ui/button";
 import {
   Sources,
   SourcesContent,
@@ -198,23 +201,52 @@ function MessageParts({
 export function AiChatMessages({
   messages,
   status,
+  onReportMessage,
 }: {
   messages: GiraiAgentUIMessage[];
   status: ChatStatus;
+  /** `opener` is the Report button, so focus can return to it. */
+  onReportMessage?: (
+    message: GiraiAgentUIMessage,
+    opener: HTMLElement
+  ) => void;
 }) {
+  const isStreaming = status === "streaming" || status === "submitted";
   return (
     <>
-      {messages.map((message, index) => (
-        <Message from={message.role} key={message.id}>
-          <MessageContent>
-            <MessageParts
-              message={message}
-              isLastMessage={index === messages.length - 1}
-              status={status}
-            />
-          </MessageContent>
-        </Message>
-      ))}
+      {messages.map((message, index) => {
+        const isLastMessage = index === messages.length - 1;
+        const canReport =
+          onReportMessage &&
+          message.role === "assistant" &&
+          !(isLastMessage && isStreaming);
+        return (
+          <Message from={message.role} key={message.id}>
+            <MessageContent>
+              <MessageParts
+                message={message}
+                isLastMessage={isLastMessage}
+                status={status}
+              />
+            </MessageContent>
+            {canReport && (
+              <MessageActions className="-mt-1">
+                <Button
+                  aria-label="Report this response"
+                  className="rounded-full text-muted-foreground hover:text-foreground"
+                  onClick={(e) => onReportMessage(message, e.currentTarget)}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <Flag aria-hidden />
+                  Report
+                </Button>
+              </MessageActions>
+            )}
+          </Message>
+        );
+      })}
     </>
   );
 }

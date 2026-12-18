@@ -42,6 +42,10 @@ export const EVENTS = {
   // AI assistant
   AI_ASSISTANT_OPENED: "ai_assistant_opened",
   AI_MESSAGE_SENT: "ai_message_sent",
+  AI_CHAT_RESUMED: "ai_chat_resumed", // saved chat reopened from history
+  AI_CHAT_DELETED: "ai_chat_deleted",
+  AI_ISSUE_REPORTED: "ai_issue_reported",
+  AI_ISSUE_REPORT_FAILED: "ai_issue_report_failed",
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];

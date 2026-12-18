@@ -18,14 +18,25 @@ export function AiAssistantProvider({
   const [open, setOpen] = React.useState(false);
   const pathname = usePathname();
   const isStudio = pathname?.startsWith("/studio");
+  const launcherRef = React.useRef<HTMLButtonElement>(null);
+
+  // When the user closes the assistant, send focus straight to the launcher.
+  // Waiting for the exit animation would let focus drop to <body> as the
+  // panel unmounts; the launcher sits underneath it, so it is already there.
+  const handleOpenChange = React.useCallback((next: boolean) => {
+    setOpen(next);
+    if (!next && launcherRef.current?.isConnected) {
+      launcherRef.current.focus();
+    }
+  }, []);
 
   return (
     <AiAssistantContext.Provider value={{ open, setOpen }}>
       {children}
       {!isStudio && (
         <>
-          <AiLauncherButton onClick={() => setOpen(true)} />
-          <AiChatFullscreen onOpenChange={setOpen} open={open} />
+          <AiLauncherButton onClick={() => setOpen(true)} ref={launcherRef} />
+          <AiChatFullscreen onOpenChange={handleOpenChange} open={open} />
         </>
       )}
     </AiAssistantContext.Provider>
