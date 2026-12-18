@@ -205,7 +205,11 @@ export function AiChatMessages({
 }: {
   messages: GiraiAgentUIMessage[];
   status: ChatStatus;
-  onReportMessage?: (message: GiraiAgentUIMessage) => void;
+  /** `opener` is the Report button, so focus can return to it. */
+  onReportMessage?: (
+    message: GiraiAgentUIMessage,
+    opener: HTMLElement
+  ) => void;
 }) {
   const isStreaming = status === "streaming" || status === "submitted";
   return (
@@ -230,7 +234,7 @@ export function AiChatMessages({
                 <Button
                   aria-label="Report this response"
                   className="rounded-full text-muted-foreground hover:text-foreground"
-                  onClick={() => onReportMessage(message)}
+                  onClick={(e) => onReportMessage(message, e.currentTarget)}
                   size="xs"
                   type="button"
                   variant="ghost"

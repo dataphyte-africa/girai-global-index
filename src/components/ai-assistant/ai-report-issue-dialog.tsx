@@ -20,6 +20,7 @@ import {
   ISSUE_LIMITS,
   type IssueCategory,
   type IssueReportPayload,
+  toPreviewText,
 } from "@/lib/ai/issue-report";
 import { track } from "@/lib/analytics/client";
 import { EVENTS } from "@/lib/analytics/events";
@@ -36,16 +37,20 @@ export type ReportIssueContext = {
 /**
  * "Report issue" form for the assistant. Rendered above the fullscreen chat
  * (z-[1000]), so the overlay and content sit on higher layers than the shared
- * DialogContent defaults. Radix traps focus, closes on Escape and returns
- * focus to the button that opened it.
+ * DialogContent defaults. Radix traps focus and closes on Escape. It is opened
+ * without a Radix Trigger, so the caller returns focus to whichever button
+ * opened it through `onCloseAutoFocus`.
  */
 export function AiReportIssueDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   context,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Runs once the close animation ends; call preventDefault() to move focus yourself. */
+  onCloseAutoFocus?: (event: Event) => void;
   context: ReportIssueContext | null;
 }) {
   return (
@@ -53,6 +58,7 @@ export function AiReportIssueDialog({
       <DialogPortal>
         <DialogOverlay className="z-[1010]" />
         <DialogPrimitive.Content
+          onCloseAutoFocus={onCloseAutoFocus}
           className="fixed top-1/2 left-1/2 z-[1011] flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-2xl border border-border/60 bg-background shadow-2xl duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
           {/* Mounted only while open, so every report starts from a clean form. */}
@@ -98,6 +104,8 @@ function ReportIssueForm({
   const reported = context.reportedMessage
     ? buildReportedMessage(context.reportedMessage)
     : undefined;
+  // The payload keeps the raw text; the preview drops markdown and tool notes.
+  const reportedPreview = reported ? toPreviewText(reported.text) : "";
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -212,13 +220,13 @@ function ReportIssueForm({
         </DialogPrimitive.Close>
       </div>
 
-      {reported?.text && (
+      {reportedPreview && (
         <figure className="rounded-xl border border-border/60 bg-muted/40 px-3.5 py-3">
           <figcaption className="font-medium text-muted-foreground text-xs">
             Response being reported
           </figcaption>
           <blockquote className="mt-1 line-clamp-3 whitespace-pre-line text-foreground/90 text-sm">
-            {reported.text}
+            {reportedPreview}
           </blockquote>
         </figure>
       )}

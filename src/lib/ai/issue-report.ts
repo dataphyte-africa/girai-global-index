@@ -1,5 +1,6 @@
 import type { GiraiAgentUIMessage } from "./agent";
 import { getMessageText } from "./chat-history";
+import { stripCitationMarkers } from "./citations";
 
 /**
  * Contract for "Report issue" submissions from the GIRAI Assistant, shared by
@@ -97,4 +98,48 @@ export function buildReportedMessage(
     role: message.role === "user" ? "user" : "assistant",
     text: truncate(reportText(message), ISSUE_LIMITS.reportedMessageMax),
   };
+}
+
+/**
+ * Plain-text version of a reported message for the form's preview. Display
+ * only: the report itself keeps the raw text, including the `[tools: …]` note.
+ */
+export function toPreviewText(text: string): string {
+  return (
+    stripCitationMarkers(text)
+      // Tool note added by reportText().
+      .replace(/^\[tools: [^\]\n]*\]$/gm, "")
+      // File-search citations, e.g. 【4:0†source】, and numeric refs like [1].
+      .replace(/[ \t]*【[^】\n]*】/g, "")
+      .replace(/[ \t]*\[\d+(?:,\s*\d+)*\](?!\()/g, "")
+      // Fenced code: drop the fences, keep the code.
+      .replace(/^[ \t]*(```|~~~).*$/gm, "")
+      // Images and links keep their text: ![alt](src), [text](href), <https://…>.
+      .replace(/!\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+      .replace(/\[([^\]\n]+)\]\([^)\n]*\)/g, "$1")
+      .replace(/<(https?:\/\/[^>\s]+)>/g, "$1")
+      // Block syntax: headings, quotes, bullets, rules, table dividers.
+      .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+      .replace(/^[ \t]*>[ \t]?/gm, "")
+      .replace(/^[ \t]*([-*_][ \t]*){3,}$/gm, "")
+      .replace(/^[ \t]*[-*+][ \t]+/gm, "")
+      .replace(/^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$\n?/gm, "")
+      // Table rows read as "a · b".
+      .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, cells: string) =>
+        cells
+          .split("|")
+          .map((cell) => cell.trim())
+          .join(" · ")
+      )
+      // Inline emphasis and code. Underscores only count at word edges, so
+      // names like get_leaderboard survive.
+      .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+      .replace(/~~(?=\S)(.+?)(?<=\S)~~/g, "$1")
+      .replace(/\*(?=\S)([^*\n]+?)(?<=\S)\*/g, "$1")
+      .replace(/(^|[^\w])_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)/g, "$1$2")
+      .replace(/`([^`\n]+)`/g, "$1")
+      .replace(/[ \t]+$/gm, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+  );
 }

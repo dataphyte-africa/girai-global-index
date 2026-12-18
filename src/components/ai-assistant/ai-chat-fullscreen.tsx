@@ -103,6 +103,9 @@ export function AiChatFullscreen({
   const [reportContext, setReportContext] = useState<ReportIssueContext | null>(
     null
   );
+  // Button that opened the report form; focus goes back to it on close.
+  const reportOpenerRef = useRef<HTMLElement | null>(null);
+  const reportButtonRef = useRef<HTMLButtonElement>(null);
 
   const focusPrompt = useCallback(() => {
     rootRef.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
@@ -198,7 +201,10 @@ export function AiChatFullscreen({
   const dismissDeleted = useCallback(() => setDeleted(null), []);
 
   const openReport = useCallback(
-    (reportedMessage?: GiraiAgentUIMessage) => {
+    (reportedMessage?: GiraiAgentUIMessage, opener?: HTMLElement | null) => {
+      const active = document.activeElement;
+      reportOpenerRef.current =
+        opener ?? (active instanceof HTMLElement && active !== document.body ? active : null);
       setReportContext({
         chatId,
         chatTitle:
@@ -210,6 +216,30 @@ export function AiChatFullscreen({
     },
     [chatId, activeChat?.title, messages]
   );
+
+  // The report form has no Radix Trigger, so Radix would send focus to <body>.
+  // This runs after the form's close animation, once it has unmounted.
+  const restoreReportFocus = useCallback(
+    (event: Event) => {
+      event.preventDefault();
+      const opener = reportOpenerRef.current;
+      reportOpenerRef.current = null;
+      // The assistant closed underneath the form; the launcher has focus.
+      if (!open) return;
+      // A reply's Report button may be gone (e.g. after switching chats).
+      const target = [opener, reportButtonRef.current].find(
+        (el) => el?.isConnected
+      );
+      if (target) target.focus();
+      else focusPrompt();
+    },
+    [open, focusPrompt]
+  );
+
+  const closeAssistant = useCallback(() => {
+    setReportOpen(false);
+    onOpenChange(false);
+  }, [onOpenChange]);
 
   useEffect(() => {
     if (open) track(EVENTS.AI_ASSISTANT_OPENED);
@@ -224,11 +254,11 @@ export function AiChatFullscreen({
         closeHistory();
         return;
       }
-      onOpenChange(false);
+      closeAssistant();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onOpenChange, historyOpen, closeHistory]);
+  }, [open, closeAssistant, historyOpen, closeHistory]);
 
   return (
     <>
@@ -300,7 +330,8 @@ export function AiChatFullscreen({
                 <Button
                   aria-label="Report an issue with the assistant"
                   className="gap-2 rounded-full"
-                  onClick={() => openReport()}
+                  onClick={(e) => openReport(undefined, e.currentTarget)}
+                  ref={reportButtonRef}
                   size="sm"
                   variant="ghost"
                 >
@@ -310,7 +341,7 @@ export function AiChatFullscreen({
                 <Button
                   aria-label="Close assistant"
                   className="rounded-full"
-                  onClick={() => onOpenChange(false)}
+                  onClick={closeAssistant}
                   size="icon"
                   variant="ghost"
                 >
@@ -407,6 +438,7 @@ export function AiChatFullscreen({
 
       <AiReportIssueDialog
         context={reportContext}
+        onCloseAutoFocus={restoreReportFocus}
         onOpenChange={setReportOpen}
         open={reportOpen}
       />

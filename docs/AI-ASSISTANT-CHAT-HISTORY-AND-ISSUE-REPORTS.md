@@ -130,5 +130,7 @@ All of this lives in `src/app/api/chat/report/route.ts`:
 1. Without the env var: submit a report. You should see the friendly "isn't available right now" message, the server log line, and the chat still working.
 2. With the env var: submit from the header and from a reply's **Report** button. Check you see "Sending…", then "Thanks for the report", and a new row in the **Chat issues** tab with timestamp, page URL, chat title, the reported message and the transcript.
 3. A description under 5 characters shows an inline error and is announced by screen readers (`role="alert"`).
-4. Escape closes the report form without closing the assistant, and focus returns to the button that opened it.
-5. Six reports in quick succession: the sixth is rate-limited with a friendly message.
+4. Escape, **Cancel**, the close button and **Back to chat** close the report form without closing the assistant, and focus returns to the button that opened it (the header **Report issue** button, or the reply's **Report** button). If that reply's button is no longer on screen, focus goes to **Report issue**.
+5. Reporting a reply: the "Response being reported" preview reads as plain text, with no `[tools: …]` note, link targets or markdown symbols. The saved report still has the raw text and the tools note.
+6. Closing the assistant (Escape or X) returns focus to the launcher button.
+7. Six reports in quick succession: the sixth is rate-limited with a friendly message.
