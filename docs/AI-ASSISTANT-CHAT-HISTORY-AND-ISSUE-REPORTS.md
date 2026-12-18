@@ -3,7 +3,7 @@
 Two features of the on-site assistant (`src/components/ai-assistant/`):
 
 1. **Chat history.** Conversations are saved in the visitor's browser, survive refreshes and closing the tab, and can be reopened, continued or deleted from a **Chats** panel.
-2. **Report issue.** Visitors can report a problem with the assistant from the chat header or from a specific reply. Each report becomes a row in a Google Sheet.
+2. **Report issue.** Visitors can report a problem with the assistant from the chat header or from a specific reply. Each report becomes a row in the `Chat issues` tab of the Report Downloads Google Sheet.
 
 ---
 
@@ -11,52 +11,37 @@ Two features of the on-site assistant (`src/components/ai-assistant/`):
 
 ### Where reports go, and why
 
-Reports go to a **dedicated Google Sheet through an Apps Script web app**, the same pattern as the data-download form (`docs/google-apps-script-data-download.js`), using a **separate** script and env var.
+Reports go to a **"Chat issues" tab in the "GIRAI 2026 Report Downloads" spreadsheet** (the same spreadsheet whose `Submissions` tab logs report downloads). They are sent through the **existing download-logger Apps Script** ([`scripts/google-sheets-download-logger.gs`](../scripts/google-sheets-download-logger.gs)) and its existing `GOOGLE_SHEETS_WEB_APP_URL`.
+
+`/api/chat/report` posts JSON with `type: "chat_issue"`. The script sends those posts to the `Chat issues` tab. Everything else is still routed by `assetType` to the `Submissions` tabs exactly as before, so download logging is unchanged.
 
 Sanity was considered and not chosen:
 
 - Writing to Sanity from the live site would need an Editor-level `SANITY_API_WRITE_TOKEN` deployed at runtime. The CMS setup deliberately never deploys the write token ([SANITY-CMS-INTEGRATION.md §4](SANITY-CMS-INTEGRATION.md#4-environment-variables)), and on the current plan that token could edit every page of the site.
 - Sanity is the editorial CMS. Feedback rows would clutter Studio for content editors. A sheet is easier to triage, filter and share.
 
-A separate sheet and URL keeps reports apart from download submissions, so each can be shared with different people.
+### Setup (one-off): update the existing Apps Script
 
-### Setup (one-off)
+**No new env vars, secrets or `apphosting.yaml` changes are needed.** Production already has `GOOGLE_SHEETS_WEB_APP_URL`. Only the deployed script needs updating:
 
-1. **Create the sheet.** Make a new Google Sheet, for example "GIRAI Assistant – issue reports", in the account that owns the download sheet.
-2. **Add the script.** In the sheet, go to **Extensions → Apps Script**, replace the editor contents with [`docs/google-apps-script-chat-issues.js`](google-apps-script-chat-issues.js), and save.
-3. **Deploy it.** Go to **Deploy → New deployment**, choose type **Web app**, set *Execute as* to **Me** and *Who has access* to **Anyone**, then **Deploy**. Authorise when prompted and copy the **Web app URL** (it ends in `/exec`).
-   - The URL is the only credential. Treat it as a secret: don't commit it or paste it into chats or tickets.
-   - The `Chat issues` tab and its header row are created on the first report.
-4. **Configure the app.** Set the env var on every environment that should accept reports:
+1. Open the existing **GIRAI download logger** project at [script.google.com](https://script.google.com). This is the project whose web app URL is `GOOGLE_SHEETS_WEB_APP_URL`.
+2. Replace the editor contents with the latest [`scripts/google-sheets-download-logger.gs`](../scripts/google-sheets-download-logger.gs) and save.
+3. Publish it with **Deploy → Manage deployments → Edit (pencil) → Version: New version → Deploy**. This keeps the same `/exec` URL. Do **not** use *New deployment*, which creates a new URL.
+4. Submit a test report from the assistant. A `Chat issues` tab (bold, frozen header row) appears in the Report Downloads spreadsheet with the report as its first row.
 
-   | Variable | Type | Value |
-   |----------|------|-------|
-   | `GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL` | **Secret** (server-only) | The `/exec` URL from step 3 |
+Until step 3 is done, the old script answers report posts with `{ ok: false, error: "Unknown assetType: undefined" }` and writes nothing. The route treats that as a failure (see below) and its log line says the script needs republishing.
 
-   - **Local:** add it to `.env.local` and restart `pnpm dev`.
-   - **Firebase App Hosting (production):**
-     ```bash
-     firebase apphosting:secrets:set GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL --data-file - --force
-     # paste the /exec URL, then Ctrl-D
-     ```
-     Then add it to `apphosting.yaml` next to `GOOGLE_SHEETS_WEB_APP_URL`, and redeploy:
-     ```yaml
-     - variable: GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL
-       secret: GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL
-       availability:
-         - RUNTIME
-     ```
-     If the deploy reports a permissions error for the secret, run `firebase apphosting:secrets:grantaccess GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL --backend <backend-id>`.
-   - **Other preview hosts (for example Vercel):** add it as a server-side environment variable. Do **not** prefix it with `NEXT_PUBLIC_`.
-5. **Updating the script later:** use **Deploy → Manage deployments → Edit (pencil) → Version: New version**. This keeps the same URL. A *New deployment* creates a new URL, which you would then have to set again.
+**Optional override.** To store reports through a different Apps Script deployment, set `GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL` (server-only secret, never `NEXT_PUBLIC_`). When set, it takes precedence over `GOOGLE_SHEETS_WEB_APP_URL` for issue reports only. That deployment must handle `type: "chat_issue"` posts the same way. Most setups should leave it unset.
 
-### When the variable isn't set
+The web app URL is the only credential. Treat it as a secret: don't commit it or paste it into chats or tickets.
 
-This is expected on preview and dev environments that haven't been configured.
+### When no URL is configured, or the script rejects a report
 
-- `POST /api/chat/report` returns **503** with a friendly message: *"Issue reporting isn't available right now. Please try again later."* The form shows it inline and the user can keep chatting.
-- The server logs `[chat/report] GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL is not set — issue report was NOT stored.` In `development` it also logs the unsaved report, so you can test locally without a sheet.
-- If Apps Script fails, the route returns **502** with *"We couldn't send your report. Please try again."* and logs the error. Failures include a wrong URL, a script error that returns `{ ok: false }`, an HTML error page, or a 10-second timeout. The error is also captured to PostHog.
+Missing configuration is expected on preview and dev environments.
+
+- If neither `GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL` nor `GOOGLE_SHEETS_WEB_APP_URL` is set (empty values count as unset), `POST /api/chat/report` returns **503** with a friendly message: *"Issue reporting isn't available right now. Please try again later."* The form shows it inline and the user can keep chatting.
+- The server logs `[chat/report] Neither GOOGLE_SHEETS_WEB_APP_URL nor GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL is set — issue report was NOT stored.` In `development` it also logs the unsaved report, so you can test locally without a sheet.
+- If Apps Script fails, the route returns **502** with *"We couldn't send your report. Please try again."* and logs the error. Apps Script often answers HTTP 200 even on failure, so the route also checks the body and requires `{ "ok": true }`. Failures include a wrong URL, a non-200 status, `{ ok: false }` (for example `Unknown assetType: undefined` from a script without the `chat_issue` branch, which adds a republish hint to the log), an HTML or other non-JSON page, or a 10-second timeout. The error is also captured to PostHog.
 
 ### What each report contains
 
@@ -82,7 +67,7 @@ All of this lives in `src/app/api/chat/report/route.ts`:
 - The page URL must be `http(s)`.
 - Bodies over 64 KB are rejected.
 - Rate limit: 5 reports per IP per 10 minutes, kept in memory like `/api/chat`.
-- The Apps Script stores every value as plain text, prefixing `= + - @` so nothing is evaluated as a formula. It caps cells under the Sheets limit and uses a script lock for concurrent appends.
+- The Apps Script (`logChatIssue` in `scripts/google-sheets-download-logger.gs`) stores every value as plain text, prefixing values that start with `= + - @` or a tab or line break with an apostrophe so nothing is evaluated as a formula. It caps cells at 49,000 characters, under the Sheets limit, and uses a script lock for concurrent appends.
 
 ---
 
@@ -127,8 +112,8 @@ All of this lives in `src/app/api/chat/report/route.ts`:
 
 **Report issue**
 
-1. Without the env var: submit a report. You should see the friendly "isn't available right now" message, the server log line, and the chat still working.
-2. With the env var: submit from the header and from a reply's **Report** button. Check you see "Sending…", then "Thanks for the report", and a new row in the **Chat issues** tab with timestamp, page URL, chat title, the reported message and the transcript.
+1. With neither env var set: submit a report. You should see the friendly "isn't available right now" message, the server log line, and the chat still working.
+2. With `GOOGLE_SHEETS_WEB_APP_URL` set and the updated script published: submit from the header and from a reply's **Report** button. Check you see "Sending…", then "Thanks for the report", and a new row in the **Chat issues** tab with timestamp, page URL, chat title, the reported message and the transcript.
 3. A description under 5 characters shows an inline error and is announced by screen readers (`role="alert"`).
 4. Escape, **Cancel**, the close button and **Back to chat** close the report form without closing the assistant, and focus returns to the button that opened it (the header **Report issue** button, or the reply's **Report** button). If that reply's button is no longer on screen, focus goes to **Report issue**.
 5. Reporting a reply: the "Response being reported" preview reads as plain text, with no `[tools: …]` note, link targets or markdown symbols. The saved report still has the raw text and the tools note.

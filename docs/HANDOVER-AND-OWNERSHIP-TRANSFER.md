@@ -113,7 +113,7 @@ In the **current Firebase setup**:
 | `GOOGLE_SHEETS_SHEET_NAME` | Config | Tab name (`Submissions`) | apphosting.yaml |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | **Secret** | Google Sheets write access | Secret Manager / `.env.local` |
 | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | **Secret** | Google Sheets write access | Secret Manager / `.env.local` |
-| `GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL` | **Secret** | Apps Script web app that stores AI-assistant issue reports ([setup](AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md)) | Secret Manager / `.env.local` |
+| `GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL` | Optional **secret** | Override only. AI-assistant issue reports go through `GOOGLE_SHEETS_WEB_APP_URL` by default, to the "Chat issues" tab ([setup](AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md)) | optional |
 | `DOWNLOAD_FIRST_REPORT_PATH` etc. | Config | Public URLs of report/dataset downloads (GCS) | apphosting.yaml |
 | `NEXT_PUBLIC_SITE_URL` | Config | Canonical site URL (for citations/SEO) | env |
 

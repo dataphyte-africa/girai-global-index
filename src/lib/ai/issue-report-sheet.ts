@@ -1,15 +1,23 @@
 import "server-only";
 
 /**
- * Stores GIRAI Assistant issue reports as rows in a Google Sheet through an
- * Apps Script web app (docs/google-apps-script-chat-issues.js).
+ * Stores GIRAI Assistant issue reports as rows in the "Chat issues" tab of
+ * the Report Downloads spreadsheet, through the same Apps Script web app as
+ * the download logger (scripts/google-sheets-download-logger.gs). The script
+ * routes on `type: "chat_issue"`, so download rows are never affected.
  *
- * It is a separate deployment from the data-download sheet
- * (GOOGLE_SHEETS_WEB_APP_URL) so reports never mix with download
- * submissions and the two can be shared with different people.
+ * GOOGLE_SHEETS_WEB_APP_URL is used by default. Set
+ * GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL only to send reports to a different
+ * deployment.
  */
 
-export const CHAT_ISSUES_ENV_VAR = "GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL";
+export const CHAT_ISSUES_ENV_VARS = [
+  "GOOGLE_SHEETS_WEB_APP_URL",
+  "GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL",
+] as const;
+
+/** Discriminator the Apps Script uses to tell issue reports from downloads. */
+const CHAT_ISSUE_TYPE = "chat_issue";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -27,7 +35,11 @@ export type IssueReportRow = {
 };
 
 export function getChatIssuesWebAppUrl(): string | null {
-  return process.env.GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL?.trim() || null;
+  return (
+    process.env.GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL?.trim() ||
+    process.env.GOOGLE_SHEETS_WEB_APP_URL?.trim() ||
+    null
+  );
 }
 
 export async function appendIssueReport(
@@ -37,13 +49,13 @@ export async function appendIssueReport(
   const response = await fetch(webAppUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(row),
+    body: JSON.stringify({ type: CHAT_ISSUE_TYPE, ...row }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   if (!response.ok) {
     throw new Error(
-      `Chat issues Apps Script returned ${response.status}: ${(await response.text()).slice(0, 300)}`
+      `Chat issues Apps Script returned HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`
     );
   }
 
@@ -63,8 +75,15 @@ export async function appendIssueReport(
     parsed === null ||
     (parsed as { ok?: unknown }).ok !== true
   ) {
+    // A deployment that predates the chat_issue branch treats the report as a
+    // download with no assetType.
+    const hint = body.includes("Unknown assetType")
+      ? " The deployed Apps Script has no chat_issue branch yet: paste the latest " +
+        "scripts/google-sheets-download-logger.gs and publish a new version " +
+        "(Deploy → Manage deployments → Edit → New version)."
+      : "";
     throw new Error(
-      `Chat issues Apps Script rejected the report: ${body.slice(0, 300)}`
+      `Chat issues Apps Script rejected the report: ${body.slice(0, 300)}${hint}`
     );
   }
 }

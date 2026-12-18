@@ -7,7 +7,7 @@ import {
 } from "@/lib/ai/issue-report";
 import {
   appendIssueReport,
-  CHAT_ISSUES_ENV_VAR,
+  CHAT_ISSUES_ENV_VARS,
   getChatIssuesWebAppUrl,
   type IssueReportRow,
 } from "@/lib/ai/issue-report-sheet";
@@ -170,7 +170,7 @@ export async function POST(request: Request) {
   const webAppUrl = getChatIssuesWebAppUrl();
   if (!webAppUrl) {
     console.error(
-      `[chat/report] ${CHAT_ISSUES_ENV_VAR} is not set — issue report was NOT stored. ` +
+      `[chat/report] Neither ${CHAT_ISSUES_ENV_VARS.join(" nor ")} is set — issue report was NOT stored. ` +
         "See docs/AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md to configure it."
     );
     if (process.env.NODE_ENV === "development") {
