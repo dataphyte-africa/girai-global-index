@@ -139,6 +139,8 @@ The API streams the agent response in real time. The chat UI renders:
 | **Suggestion cards** | Starter questions grouped by theme (Compare, Rankings, Evidence, etc.) |
 | **Loading state** | Animated shimmer and progress while the model/tools run |
 | **Insight cards** | Shared visual shell for tables and charts inside assistant replies |
+| **Chat history** | Conversations are saved in the visitor's browser (localStorage); a **Chats** panel lists, reopens and deletes them |
+| **Report issue** | Header button and a **Report** action on each reply open a short form; reports land in a Google Sheet |
 
 Charts support switching views where appropriate (**Bars**, **Trend**, **Share**) for leaderboards, country lists, comparisons, and regional summaries.
 
@@ -232,6 +234,8 @@ See `.env.local.example` for required configuration.
 |------|------|
 | Agent & tools | `src/lib/ai/` |
 | Chat API | `src/app/api/chat/route.ts` |
+| Issue reports API | `src/app/api/chat/report/route.ts` (see [chat history & issue reports](./AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md)) |
+| Local chat history | `src/lib/ai/chat-history.ts` |
 | Chat UI | `src/components/ai-assistant/` |
 | Charts & tables | `src/components/ai-assistant/viz/` |
 | Site integration | `src/app/layout.tsx` (`AiAssistantProvider`) |
@@ -255,7 +259,7 @@ streamdown         — Markdown rendering in messages
 ## Possible future extensions
 
 - Code interpreter for ad-hoc analysis of uploaded spreadsheets  
-- Conversation persistence or export  
+- Conversation export (local persistence shipped — see [chat history & issue reports](./AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md))  
 - Analytics on common questions  
 - CMS-driven suggestion copy  
 - Additional chart types or map snippets in replies  
