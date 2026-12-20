@@ -15,10 +15,13 @@ export const DOWNLOAD_REASONS = [
   { value: "other", label: "Other" },
 ] as const;
 
+export const DATASET_2026_FILENAME = "GIRAI_2026_dataset.xlsx";
+export const DATASET_2026_PUBLIC_PATH = `/downloads/${DATASET_2026_FILENAME}`;
+
 /**
  * Env overrides that are intentionally ignored. The 2026 dataset is served from
- * the repo copy (public/downloads), so DOWNLOAD_SECOND_DATA_PATH (old GCS URL)
- * is not read. Matches main.
+ * the repo copy (kept in sync with src/data/2026/GIRAI_dataset.xlsx by
+ * `pnpm sync:downloads`), so DOWNLOAD_SECOND_DATA_PATH (old GCS URL) is not read.
  */
 const ENV_DISABLED = new Set<string>(["DOWNLOAD_SECOND_DATA_PATH"]);
 
@@ -101,7 +104,7 @@ const ASSETS: Record<DownloadAssetType, Record<DownloadEdition, AssetDefinition>
   },
   data: {
     first: { slot: "dataset2024", envVar: "DOWNLOAD_FIRST_DATA_PATH", repoPath: "/downloads/GIRAI_2024_dataset.xlsx", filename: "GIRAI_2024_dataset.xlsx", mimeType: XLSX },
-    second: { slot: "dataset2026", envVar: "DOWNLOAD_SECOND_DATA_PATH", repoPath: "/downloads/GIRAI_2026_dataset.xlsx", filename: "GIRAI_2026_dataset.xlsx", mimeType: XLSX },
+    second: { slot: "dataset2026", envVar: "DOWNLOAD_SECOND_DATA_PATH", repoPath: DATASET_2026_PUBLIC_PATH, filename: DATASET_2026_FILENAME, mimeType: XLSX },
   },
   methodology: {
     first: { slot: "methodology2024", envVar: "DOWNLOAD_FIRST_METHODOLOGY_PATH", repoPath: "/downloads/GIRAI-2024-methodology.pdf", filename: "GIRAI-2024-methodology.pdf", mimeType: PDF },
