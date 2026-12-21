@@ -188,8 +188,8 @@ export const searchEvidenceTool = tool({
       indicatorSlug: it.indicatorSlug,
       region: it.country.region,
       type: it.type,
-      // Real external source URL (Drive mirror as fallback) — evidence has no
-      // dedicated on-site detail page.
+      // Real external source URL (Drive mirror as fallback). The assistant
+      // does not link /evidence/{id}, the researcher validation view.
       link: it.link ?? it.drive ?? null,
       justification: clip(it.justification, 320),
       // Data-dictionary detail, present per kind: frameworks carry the

@@ -83,8 +83,11 @@ export function deriveChatTitle(messages: GiraiAgentUIMessage[]): string {
  *   are dropped: on replay they become references to items stored on OpenAI's
  *   side, which expire, so an old chat could no longer be continued. The
  *   answer text and our own tool results carry the context instead.
+ * - file_search citations (`source-document`: report PDFs, regional briefs)
+ *   are dropped; they are never shown.
  */
 function toStorablePart(part: LoosePart): LoosePart | null {
+  if (part.type === "source-document") return null;
   const isTool = part.type.startsWith("tool-") || part.type === "dynamic-tool";
   if (isTool) {
     if (part.providerExecuted === true) return null;
@@ -131,7 +134,11 @@ function parseMessage(value: unknown): GiraiAgentUIMessage | null {
   if (value.role !== "user" && value.role !== "assistant") return null;
   if (!Array.isArray(value.parts)) return null;
   const parts = value.parts.filter(
-    (p): p is LoosePart => isRecord(p) && typeof p.type === "string"
+    (p): p is LoosePart =>
+      isRecord(p) &&
+      typeof p.type === "string" &&
+      // Chats saved before PDF citations were filtered may still hold them.
+      p.type !== "source-document"
   );
   if (parts.length === 0) return null;
   return { id: value.id, role: value.role, parts } as unknown as GiraiAgentUIMessage;

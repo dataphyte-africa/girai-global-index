@@ -1,6 +1,7 @@
 import type { GiraiAgentUIMessage } from "./agent";
 import { getMessageText } from "./chat-history";
 import { stripCitationMarkers } from "./citations";
+import { sanitizeAssistantMarkdown } from "./pdf-sources";
 
 /**
  * Contract for "Report issue" submissions from the GIRAI Assistant, shared by
@@ -102,11 +103,13 @@ export function buildReportedMessage(
 
 /**
  * Plain-text version of a reported message for the form's preview. Display
- * only: the report itself keeps the raw text, including the `[tools: …]` note.
+ * only: the report itself keeps the raw text, including the `[tools: …]` note
+ * and any PDF citation the model wrote, so reviewers see what it produced.
  */
 export function toPreviewText(text: string): string {
   return (
-    stripCitationMarkers(text)
+    // Same cleaning as the chat: no PDF file names or regional-brief citations.
+    sanitizeAssistantMarkdown(stripCitationMarkers(text))
       // Tool note added by reportText().
       .replace(/^\[tools: [^\]\n]*\]$/gm, "")
       // File-search citations, e.g. 【4:0†source】, and numeric refs like [1].

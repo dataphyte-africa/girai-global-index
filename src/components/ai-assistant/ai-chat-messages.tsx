@@ -20,6 +20,10 @@ import {
   SourcesTrigger,
 } from "@/components/ai-elements/sources";
 import { stripCitationMarkers } from "@/lib/ai/citations";
+import {
+  sanitizeAssistantMarkdown,
+  toDisplayableSourceUrl,
+} from "@/lib/ai/pdf-sources";
 import type { GiraiAgentUIMessage } from "@/lib/ai/agent";
 import type { ChatStatus } from "ai";
 import Link from "next/link";
@@ -31,6 +35,12 @@ import { RegionSummaryCard } from "./tool-results/region-summary-card";
 import { LeaderboardChartCard } from "./tool-results/leaderboard-chart-card";
 import { extractSourcesFromOutput } from "./tool-results/sources-footer";
 import { AiLoadingState } from "./ai-loading-state";
+import { assistantMarkdownComponents } from "./assistant-markdown-link";
+
+/** Assistant prose as shown: no citation markers, PDF files or dead links. */
+function displayText(text: string, streaming: boolean): string {
+  return sanitizeAssistantMarkdown(stripCitationMarkers(text), { streaming });
+}
 
 function renderToolOutput(
   toolName: string,
@@ -100,45 +110,58 @@ function MessageParts({
   status: ChatStatus;
 }) {
   const isStreaming = status === "streaming" || status === "submitted";
+  const isStreamingThis = isLastMessage && isStreaming;
   const reasoningParts = message.parts.filter((p) => p.type === "reasoning");
   const reasoningText = reasoningParts
-    .map((p) => (p.type === "reasoning" ? stripCitationMarkers(p.text) : ""))
+    .map((p) =>
+      p.type === "reasoning" ? displayText(p.text, isStreamingThis) : ""
+    )
     .join("\n\n");
   const hasReasoning = reasoningParts.length > 0;
   const lastPart = message.parts.at(-1);
   const isReasoningStreaming =
-    isLastMessage && isStreaming && lastPart?.type === "reasoning";
+    isStreamingThis && lastPart?.type === "reasoning";
 
-  const sourceUrlParts = message.parts.filter((p) => p.type === "source-url");
+  // Only web-search citations (`source-url`) are listed. `source-document`
+  // parts are file_search citations of the report PDFs and regional briefs:
+  // the API no longer sends them, and older saved chats may still hold them,
+  // so they are never rendered. PDF files on GIRAI hosts are dropped too.
+  const seenSourceUrls = new Set<string>();
+  const sourceLinks = message.parts.flatMap((p) => {
+    if (p.type !== "source-url") return [];
+    const link = toDisplayableSourceUrl(p.url, p.title);
+    if (!link || seenSourceUrls.has(link.href)) return [];
+    seenSourceUrls.add(link.href);
+    return [link];
+  });
 
   return (
     <>
-      {message.role === "assistant" && sourceUrlParts.length > 0 && (
+      {message.role === "assistant" && sourceLinks.length > 0 && (
         <Sources>
-          <SourcesTrigger count={sourceUrlParts.length} />
+          <SourcesTrigger count={sourceLinks.length} />
           <SourcesContent>
-            {sourceUrlParts.map((part, i) => {
-              if (part.type !== "source-url") return null;
+            {sourceLinks.map((link, i) => {
               // Web-search citations are external; leave the chat open and
               // let them load in a new tab. Site paths keep client routing.
-              const isExternal = /^https?:\/\//.test(part.url);
+              const isExternal = /^https?:\/\//.test(link.href);
               return isExternal ? (
                 <a
                   key={`${message.id}-src-${i}`}
                   className="flex items-center gap-2 font-medium hover:underline"
-                  href={part.url}
+                  href={link.href}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  {part.title ?? part.url}
+                  {link.title}
                 </a>
               ) : (
                 <Link
                   key={`${message.id}-src-${i}`}
                   className="flex items-center gap-2 font-medium hover:underline"
-                  href={part.url}
+                  href={link.href}
                 >
-                  {part.title ?? part.url}
+                  {link.title}
                 </Link>
               );
             })}
@@ -156,8 +179,11 @@ function MessageParts({
       {message.parts.map((part, i) => {
         if (part.type === "text") {
           return (
-            <MessageResponse key={`${message.id}-text-${i}`}>
-              {stripCitationMarkers(part.text)}
+            <MessageResponse
+              components={assistantMarkdownComponents}
+              key={`${message.id}-text-${i}`}
+            >
+              {displayText(part.text, isStreamingThis)}
             </MessageResponse>
           );
         }
@@ -191,7 +217,7 @@ function MessageParts({
         return null;
       })}
 
-      {isLastMessage && isStreaming && message.role === "assistant" && (
+      {isStreamingThis && message.role === "assistant" && (
         <AiLoadingState />
       )}
     </>

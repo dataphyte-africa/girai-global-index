@@ -7,9 +7,13 @@ import {
   SourcesContent,
   SourcesTrigger,
 } from "@/components/ai-elements/sources";
+import { filterDisplayableSources } from "@/lib/ai/pdf-sources";
 import type { GiraiSource } from "@/lib/ai/types";
 
-export function SourcesFooter({ sources }: { sources: GiraiSource[] }) {
+export function SourcesFooter({ sources: rawSources }: { sources: GiraiSource[] }) {
+  // Tool results (including ones restored from saved chats) never list PDF
+  // files on GIRAI hosts or site paths that do not resolve to a page.
+  const sources = filterDisplayableSources(rawSources);
   if (sources.length === 0) return null;
 
   return (

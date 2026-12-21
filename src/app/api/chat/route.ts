@@ -2,9 +2,12 @@ import {
   createAgentUIStreamResponse,
   createUIMessageStream,
   createUIMessageStreamResponse,
+  type TextStreamPart,
+  type ToolSet,
   type UIMessage,
 } from "ai";
 import { giraiAgent } from "@/lib/ai/agent";
+import { isHiddenSourcePart } from "@/lib/ai/pdf-sources";
 import { screenRequest } from "@/lib/ai/topic-guard";
 import { captureServerException } from "@/lib/analytics/server";
 
@@ -78,7 +81,11 @@ export async function POST(req: Request) {
     return createAgentUIStreamResponse({
       agent: giraiAgent,
       uiMessages: trimmed,
+      // Web-search citations feed the Sources drawer. file_search citations
+      // (the report PDFs and regional briefs) are dropped here, so they never
+      // reach the client or its saved chat history.
       sendSources: true,
+      experimental_transform: dropHiddenSources,
     });
   } catch (error) {
     await captureServerException(error, undefined, { route: "/api/chat" });
@@ -87,6 +94,15 @@ export async function POST(req: Request) {
       { status: 500, headers: { "Content-Type": "application/json" } }
     );
   }
+}
+
+function dropHiddenSources<TOOLS extends ToolSet>() {
+  return new TransformStream<TextStreamPart<TOOLS>, TextStreamPart<TOOLS>>({
+    transform(part, controller) {
+      if (part.type === "source" && isHiddenSourcePart(part)) return;
+      controller.enqueue(part);
+    },
+  });
 }
 
 /**
