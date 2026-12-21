@@ -242,18 +242,36 @@ const PARTIAL_PDF_NAME = /[ \t]*[\w][\w().,&-]*\.(?:p|pd)$/i;
 const LIST_ITEM = /^(\s*(?:[-*+]|\d+[.)])\s+)(.*)$/;
 const SOURCES_LABEL = /^\s*(?:\*\*|__)?\s*sources?\s*:?\s*(?:\*\*|__)?\s*:?\s*/i;
 const SOURCES_HEADING = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*sources?\s*:?\s*(?:\*\*|__)?\s*:?\s*$/i;
+// "Source: …" / "**Sources:** …" — a citation line with its entries inline.
+const SOURCES_LINE = /^\s*(?:\*\*|__)?\s*sources?\s*(?:\*\*|__)?\s*:/i;
 const CITATION_RESIDUE = /^[\s*_.,;:·•–—()-]*(?:(?:\*\*|__)?\s*sources?\s*:?\s*(?:\*\*|__)?)?[\s*_.,;:·•–—()-]*$/i;
-// Words a brief's name is made of. A line made only of these, around
-// "brief", is a citation of the brief rather than content.
+// A line that closes a Sources section: another heading, a bold-only
+// heading line, or a horizontal rule.
+const SECTION_BREAK = /^\s*(?:#{1,6}\s|(?:\*\*|__)[^*_\n]+(?:\*\*|__):?\s*$|(?:-{3,}|\*{3,}|_{3,})\s*$)/;
+const BRIEF_WORD = /\bbriefs?\b/i;
+const MD_LINK = /!?\[([^\]\n]*)\]\(([^)\n]*)\)/g;
+// Words a brief's name is made of. Text opening with only these, up to
+// "brief", is the brief's name ("[Africa] regional data brief",
+// "GIRAI Asia Analysis Brief") rather than a sentence about it.
 const BRIEF_NAME_WORDS = new Set(
   (
     "girai global index on responsible ai regional brief briefs the of for and " +
     "edition 2nd second 1st first report published africa african sub saharan " +
     "asia asian oceania europe european latam latin america americas caribbean " +
     "middle east mena north northern south southern central west western " +
-    "eastern pacific"
+    "eastern pacific data analysis analytical associated accompanying related " +
+    "companion policy region regions subregional subregion gcc arab world"
   ).split(" ")
 );
+// "– file name:" / "(file name: )" left behind once a file name is stripped.
+const EMPTY_FILE_LABEL =
+  /[ \t]*\([ \t]*(?:pdf[ \t]+)?file[ \t]?names?[ \t]*:?[ \t]*\)|[ \t]*(?:[–—,;]|\s-)?[ \t]*\b(?:pdf[ \t]+)?file[ \t]?names?[ \t]*:[ \t]*(?=$|[,;.)\]])/gi;
+// The assistant has no user uploads: its files are the published reports.
+const UPLOADED_FILES =
+  /\b(?:(?:the\s+)?(?:files?|documents?|pdfs?|copies)\s+(?:that\s+)?you(?:'ve|’ve|\s+have)?\s+(?:already\s+)?(?:uploaded|provided|shared|attached)|your\s+uploaded\s+(?:files?|documents?|pdfs?)|(?:the\s+)?uploaded\s+(?:files?|documents?|pdfs?))\b/gi;
+// "… and associated brief", "(see the Africa brief)" trailing a kept Sources entry.
+const BRIEF_CLAUSE =
+  /[ \t]*(?:[,;]|\band\b|&|\bplus\b|\bincluding\b|\bwith\b)[ \t]+(?:the[ \t]+)?(?:[\w-]+[ \t]+){0,3}briefs?\b|[ \t]*\([^()\n]*\bbriefs?\b[^()\n]*\)/gi;
 
 function mainPdfLink(fileName: string): string {
   const main = MAIN_DOWNLOAD_PDFS[fileName.trim().toLowerCase()];
@@ -303,7 +321,8 @@ function tidy(line: string): string {
  * Removes PDF and regional-brief citations from assistant markdown and fixes
  * or unlinks links to paths that do not exist. Safe on partial (streaming)
  * text: unfinished file citations and half-typed file names are held back
- * until they complete.
+ * until they complete, and every rule works line by line, so a line that is
+ * still arriving is at worst hidden until it reads as content.
  */
 export function sanitizeAssistantMarkdown(
   text: string,
@@ -319,6 +338,10 @@ export function sanitizeAssistantMarkdown(
 
   const out: string[] = [];
   let inFence = false;
+  // Inside a Sources section every line is a citation, so any brief there goes.
+  let inSources = false;
+  let sourcesHasItems = false;
+  let prevBlank = false;
   for (const line of input.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) {
       inFence = !inFence;
@@ -330,38 +353,134 @@ export function sanitizeAssistantMarkdown(
       continue;
     }
 
-    const replaced = line.replace(PROSE_TOKENS, replaceToken);
-    if (replaced === line) {
-      if (!isBriefCitationLine(line)) out.push(line);
+    const blank = line.trim() === "";
+    if (SOURCES_HEADING.test(line)) {
+      inSources = true;
+      sourcesHasItems = false;
+    } else if (
+      inSources &&
+      !blank &&
+      (SECTION_BREAK.test(line) ||
+        (prevBlank && sourcesHasItems && !LIST_ITEM.test(line) && !/^\s/.test(line)))
+    ) {
+      inSources = false;
+    }
+    prevBlank = blank;
+    if (blank || SOURCES_HEADING.test(line)) {
+      out.push(line);
       continue;
     }
-    const cleaned = tidy(replaced);
+    if (inSources) sourcesHasItems = true;
+
+    const stripped = line.replace(PROSE_TOKENS, replaceToken);
+    // Only where a file name was just removed, so "the file names:" before
+    // a list in ordinary prose is left alone.
+    const replaced = (
+      stripped === line ? line : stripped.replace(EMPTY_FILE_LABEL, "")
+    ).replace(UPLOADED_FILES, uploadedFilesPhrase);
+    const changed = replaced !== line;
+    const cleaned = changed ? tidy(replaced) : line;
     const body = LIST_ITEM.exec(cleaned)?.[2] ?? cleaned;
-    if (CITATION_RESIDUE.test(body) || isBriefCitationLine(cleaned)) continue;
-    out.push(cleaned);
+    if (changed && CITATION_RESIDUE.test(body)) continue;
+    const sourceContext = inSources || SOURCES_LINE.test(line);
+    if (isBriefCitationLine(cleaned, sourceContext, changed)) continue;
+    out.push(sourceContext ? dropBriefClauses(cleaned) : cleaned);
   }
 
   return dropEmptySourcesHeadings(out).join("\n");
 }
 
+function uploadedFilesPhrase(match: string): string {
+  const phrase = "the published GIRAI reports";
+  return /^[A-Z]/.test(match) ? `T${phrase.slice(1)}` : phrase;
+}
+
+/** Text with markdown emphasis, quotes and [Region] brackets removed. */
+function plainText(text: string): string {
+  return text.replace(/[*_`"“”'‘’[\]]/g, " ");
+}
+
 /**
- * "- GIRAI 2026 Africa Regional Brief" or "Source: Asia brief (2026)": a list
- * item or Source line that only names a brief. Lines with a link, a figure or
- * any other words are content and stay.
+ * For text that opens with a brief's name ("Africa Data Brief: …",
+ * "[Asia] regional analysis brief", "GIRAI 2026 LATAM brief (…)"), what
+ * follows the name; otherwise null.
  */
-function isBriefCitationLine(line: string): boolean {
-  const item = LIST_ITEM.exec(line);
-  const isSourceLine = SOURCES_LABEL.test(line) && !SOURCES_HEADING.test(line);
-  if (!item && !isSourceLine) return false;
-  const body = (item ? item[2] : line).replace(SOURCES_LABEL, "");
-  if (/\]\(|:\/\//.test(body) || !/\bbriefs?\b/i.test(body)) return false;
-  const words = body
+function afterBriefName(text: string): string | null {
+  const plain = plainText(text);
+  const m = BRIEF_WORD.exec(plain);
+  if (!m) return null;
+  const words = plain
+    .slice(0, m.index)
     .toLowerCase()
-    .replace(/[*_`"“”'‘’]/g, "")
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
-  return words.every(
+  const isName = words.every(
     (w) => BRIEF_NAME_WORDS.has(w) || /^(?:19|20)\d\d$/.test(w)
+  );
+  return isName ? plain.slice(m.index + m[0].length) : null;
+}
+
+/**
+ * True when text is a brief's name, alone or followed by a description:
+ * "Africa Data Brief (regional and subregional …)", "[Africa] regional data
+ * brief: framework coverage …". A sentence that goes on after the name ("The
+ * Africa brief counted 37 …") is not. Outside a Sources section a
+ * description holding figures is treated as content and kept.
+ */
+function isBriefTitle(text: string, sourceContext: boolean): boolean {
+  const rest = afterBriefName(text)?.trim();
+  if (rest === undefined) return false;
+  if (rest === "" || /^[.,;]*$/.test(rest)) return true;
+  if (!/^(?:[(:–—|]|-\s)/.test(rest)) return false;
+  return sourceContext || !/\d/.test(rest.replace(/\b(?:19|20)\d\d\b/g, ""));
+}
+
+/**
+ * A line that cites a regional brief rather than saying anything:
+ * - in a Sources section (or a "Source: …" line), any entry naming a brief
+ *   that has no link, or whose only links are labelled as the brief;
+ * - elsewhere, a list item (or a line left over from a stripped file name)
+ *   that is a brief's name, optionally with a short description.
+ * Body prose that mentions a brief is content and stays.
+ */
+function isBriefCitationLine(
+  line: string,
+  sourceContext: boolean,
+  changed: boolean
+): boolean {
+  const item = LIST_ITEM.exec(line);
+  const body = (item ? item[2] : line).replace(SOURCES_LABEL, "");
+  if (!BRIEF_WORD.test(body)) return false;
+
+  const links = [...body.matchAll(MD_LINK)];
+  const outsideLinks = body.replace(MD_LINK, " ");
+  if (links.length > 0 || /:\/\//.test(outsideLinks)) {
+    if (!sourceContext && !item) return false;
+    // Purely a brief citation, even though it carries a link.
+    return (
+      !/:\/\//.test(outsideLinks) &&
+      links.every(
+        ([, label]) => isRegionalBriefName(label) || isBriefTitle(label, true)
+      ) &&
+      (BRIEF_WORD.test(links.map(([, label]) => label).join(" ")) ||
+        isBriefTitle(outsideLinks, true))
+    );
+  }
+  if (sourceContext) return true;
+  if (!item && !changed) return false;
+  return isBriefTitle(body, false);
+}
+
+/** A kept Sources entry loses any trailing "… and associated brief". */
+function dropBriefClauses(line: string): string {
+  const linkFree = line.replace(MD_LINK, "");
+  if (!BRIEF_WORD.test(linkFree)) return line;
+  // Only touch text outside links, so a link label is never cut.
+  const parts = line.split(/(!?\[[^\]\n]*\]\([^)\n]*\))/);
+  return tidy(
+    parts
+      .map((part, i) => (i % 2 === 1 ? part : part.replace(BRIEF_CLAUSE, "")))
+      .join("")
   );
 }
 
@@ -373,7 +492,9 @@ function dropEmptySourcesHeadings(lines: string[]): string[] {
     while (j < out.length && out[j].trim() === "") j++;
     const next = out[j];
     const sectionEnded =
-      next === undefined || /^\s*#{1,6}\s/.test(next) || SOURCES_HEADING.test(next);
+      next === undefined ||
+      SECTION_BREAK.test(next) ||
+      SOURCES_HEADING.test(next);
     if (sectionEnded) out.splice(i, j - i);
   }
   return out;
