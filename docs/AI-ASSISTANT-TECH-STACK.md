@@ -38,7 +38,7 @@ Answers are grounded in **live GIRAI dataset JSON** (2026 scores and evidence) a
 ┌─────────────────────────────────────────────────────────────┐
 │  GIRAI Agent (Vercel AI SDK ToolLoopAgent)                   │
 │  · System prompt (domain rules, citations, tool routing)     │
-│  · OpenAI Responses API (gpt-4.1 default)                    │
+│  · OpenAI Responses API (gpt-5.1 default)                    │
 └──────────────┬─────────────────────────────┬──────────────────┘
                │                             │
                ▼                             ▼
@@ -60,7 +60,7 @@ The assistant **does not guess numbers**. Factual queries trigger server tools t
 | **UI** | React 19, Tailwind CSS 4, shadcn/ui | Layout, theming, accessible components |
 | **Chat UI** | [Vercel AI Elements](https://www.npmjs.com/package/ai-elements) | Conversation, messages, prompt input, reasoning display |
 | **AI runtime** | [Vercel AI SDK](https://ai-sdk.dev/) (`ai`, `@ai-sdk/react`, `@ai-sdk/openai`) | Agent loop, streaming, typed tool calls |
-| **Language model** | OpenAI **Responses API** (`gpt-4.1` by default; swappable to `gpt-5.1`) | Reasoning, tool selection, natural-language answers |
+| **Language model** | OpenAI **Responses API** (`gpt-5.1` by default; override with `GIRAI_ASSISTANT_MODEL`) | Reasoning, tool selection, natural-language answers |
 | **Report retrieval** | OpenAI **file search** + vector store | Semantic search over 2024/2026 report uploads |
 | **Live data** | GIRAI JSON (`src/data/2026/generated/`) | Authoritative scores, rankings, evidence |
 | **Charts** | D3.js | Bar, line, and pie visualisations in chat |
@@ -76,20 +76,44 @@ A curated instruction set defines the assistant’s role, GIRAI framework vocabu
 
 ### 2. Agent tools (live data)
 
-Eight custom **server-side tools** wrap existing data accessors. Examples:
+Ten custom **server-side tools** wrap existing data accessors:
 
 | Tool | Typical use |
 |------|-------------|
 | `lookup_country` | Profile for one country |
-| `search_countries` | Filter by region, income, score |
-| `get_leaderboard` | Top/bottom performers on GIRAI or an indicator |
+| `search_countries` | Filter by region, subregion, income, score, or position vs the global average |
+| `get_leaderboard` | Top/bottom performers on GIRAI or an indicator, scopable to a region or subregion |
 | `lookup_indicator` | Indicator definition and leaders |
-| `search_evidence` | Find evidence by text, country, kind |
+| `search_evidence` | Find evidence by text, country, kind, region, or subregion |
 | `compare_countries` | Side-by-side comparison (2–4 countries) |
+| `get_averages` | Global, regional, subregional, or income-group averages and score-tier distribution |
 | `get_edition_comparison` | 2024 vs 2026 evidence-status changes |
 | `get_region_summary` | Regional averages and rankings |
+| `get_subregion_summary` | Subregional averages, ranks and member countries |
 
 Tool results include structured **data**, **source links** (e.g. `/countries/NGA`), and a hint for which **visualisation** to render (table, bar chart, comparison, etc.).
+
+**Geography arguments fail loudly.** An unrecognised `region` or `subregion` returns an error naming the valid values — and, when the name is really a subregion, a hint to retry with the right parameter. Silently ignoring the filter used to return the whole index as though it were the requested slice ("which country leads LATAM" once answered with Norway at the top).
+
+#### Subregions
+
+`subregion` ships on every country record, but `scripts/build-data.ts` only pre-aggregates by region and income group. Subregional averages are therefore derived and memoized in `src/lib/girai/data.ts` (`getSubregionSummaries`).
+
+Caribbean, Middle East and Northern America publish no subregional split; each resolves to a subregion of the same name, so every country belongs to exactly one subregion and the axis stays total. Several dataset labels differ from common usage — *South West Asia* is South Asia, *NorthWest Asia* is Central Asia plus the Caucasus, and the *South Africa* subregion means Southern Africa, not the country. `resolveSubregion` in `src/lib/ai/utils.ts` maps the common names onto the dataset ones.
+
+### 2b. Evaluation
+
+`pnpm eval:assistant` runs the cases in `scripts/eval/cases.ts` against the real agent — same instructions, tools and data as `/api/chat` — grades them deterministically, and writes a CSV under `results/`.
+
+```bash
+pnpm eval:assistant                              # default model
+pnpm eval:assistant --model gpt-5-nano --repeat 3 # benchmark another model (lower --concurrency if rate-limited)
+pnpm eval:assistant --only subregion              # one case while iterating
+```
+
+Expected figures come from the committed dataset, not the published regional briefs; where the two disagree the dataset wins, and the case carries a `notes` line saying so. Numeric checks accept 2, 1 or 0 decimal places because the site renders one.
+
+On the current 16-case "Rankings and scores" suite, the default model (`gpt-5.1`) scores **48/48** across three runs. `gpt-5-nano` (45/48) and `gpt-5.4-nano` (43/48) were benchmarked as cheaper alternatives; results are in `results/`.
 
 ### 3. File search (reports)
 
@@ -115,6 +139,8 @@ The API streams the agent response in real time. The chat UI renders:
 | **Suggestion cards** | Starter questions grouped by theme (Compare, Rankings, Evidence, etc.) |
 | **Loading state** | Animated shimmer and progress while the model/tools run |
 | **Insight cards** | Shared visual shell for tables and charts inside assistant replies |
+| **Chat history** | Conversations are saved in the visitor's browser (localStorage); a **Chats** panel lists, reopens and deletes them |
+| **Report issue** | Header button and a **Report** action on each reply open a short form; reports land in a Google Sheet |
 
 Charts support switching views where appropriate (**Bars**, **Trend**, **Share**) for leaderboards, country lists, comparisons, and regional summaries.
 
@@ -139,16 +165,16 @@ The assistant runs on OpenAI's pay-as-you-go API: **you are billed per use, not 
 
 There is **no per-page or idle cost** — the model only runs when a visitor actually asks a question. Loading a country page, browsing rankings, or leaving the chat open costs nothing.
 
-### The two models
+### The model
 
-We currently use **GPT-4.1**. **GPT-5.1** is OpenAI's newer, more capable model and can be switched on by changing a single setting (`GIRAI_ASSISTANT_MODEL`) — no code changes. Here's how they compare on price:
+We currently run **GPT-5.1**, OpenAI's newer, more capable model. It scored **100% on our accuracy test** (see the sibling *Accuracy Improvements & Benchmark* report). The model is set in one place (`GIRAI_ASSISTANT_MODEL`) and can be swapped without code changes. For context, here's how it compares on price with the older GPT-4.1 we ran previously:
 
 | | Price per 1 million input tokens | Price per 1 million output tokens |
 |---|---|---|
-| **GPT-4.1** (current) | $2.00 | $8.00 |
-| **GPT-5.1** (newer option) | $1.25 | $10.00 |
+| **GPT-5.1** (current) | $1.25 | $10.00 |
+| **GPT-4.1** (previous) | $2.00 | $8.00 |
 
-Two things to notice: GPT-5.1 is **cheaper to send data into** (input) but **a little pricier for the answers it writes** (output). Because a typical GIRAI question sends in far more than it writes back (all that data lookup), **GPT-5.1 usually works out slightly cheaper per question** — while also being a smarter model. Prices are OpenAI's public rates as of this writing and can change; check [OpenAI's pricing page](https://openai.com/api/pricing/) for the latest.
+GPT-5.1 is **cheaper to send data into** (input) but **a little pricier for the answers it writes** (output). Because a typical GIRAI question sends in far more than it writes back (all that data lookup), **GPT-5.1 works out slightly cheaper per question** — while also being the smarter, more accurate model. Prices are OpenAI's public rates as of this writing and can change; check [OpenAI's pricing page](https://openai.com/api/pricing/) for the latest.
 
 > **A note on "caching":** the assistant's fixed instructions are the same on every request. OpenAI charges a large discount (roughly 75–90% off) for that repeated portion, so real-world costs tend to land at the low end of the estimates below.
 
@@ -156,11 +182,11 @@ Two things to notice: GPT-5.1 is **cheaper to send data into** (input) but **a l
 
 A single question isn't one model call — the assistant may look data up, read the result, and then write its answer (up to a dozen internal steps). Bundling that together, a typical question uses very roughly **8,000–15,000 input tokens and 400–900 output tokens**. That works out to:
 
-| Question type | GPT-4.1 | GPT-5.1 |
+| Question type | GPT-5.1 (current) | GPT-4.1 (previous) |
 |---|---|---|
 | **Simple** (one lookup, e.g. "What's Kenya's score?") | ~$0.01 | ~$0.01 |
-| **Typical** (a comparison or ranked list) | ~$0.03 | ~$0.02 |
-| **Heavy** (multi-country + report search) | ~$0.06 | ~$0.04 |
+| **Typical** (a comparison or ranked list) | ~$0.02 | ~$0.03 |
+| **Heavy** (multi-country + report search) | ~$0.04 | ~$0.06 |
 
 **Rule of thumb: a few cents per question.** Even a busy day of a few hundred questions is single-digit dollars.
 
@@ -168,11 +194,11 @@ A single question isn't one model call — the assistant may look data up, read 
 
 Assuming an average "typical" question:
 
-| Questions per month | GPT-4.1 | GPT-5.1 |
+| Questions per month | GPT-5.1 (current) | GPT-4.1 (previous) |
 |---|---|---|
-| 1,000 | ~$30 | ~$20 |
-| 5,000 | ~$150 | ~$110 |
-| 10,000 | ~$300 | ~$220 |
+| 1,000 | ~$20 | ~$30 |
+| 5,000 | ~$110 | ~$150 |
+| 10,000 | ~$220 | ~$300 |
 
 These are estimates to plan around, not a bill — actual spend depends on question complexity and length. OpenAI provides a live usage dashboard, and you can set a **hard monthly spending cap** so costs can never run away.
 
@@ -196,7 +222,7 @@ Separately, the written summaries on country pages are generated **once, during 
 - **API keys** (`OPENAI_API_KEY`, `OPENAI_VECTOR_STORE_ID`) live in server environment variables only—never exposed to the browser.  
 - **`/api/chat`** applies basic **rate limiting** (per IP) and caps conversation history length.  
 - Tools read **static JSON only**; there is no arbitrary database or file access from the model.  
-- Default model and vector store ID can be overridden via `GIRAI_ASSISTANT_MODEL` (e.g. set to `gpt-5.1`) and `OPENAI_VECTOR_STORE_ID`.
+- The default model (`gpt-5.1`) and vector store ID can be overridden via `GIRAI_ASSISTANT_MODEL` and `OPENAI_VECTOR_STORE_ID`.
 
 See `.env.local.example` for required configuration.
 
@@ -208,6 +234,8 @@ See `.env.local.example` for required configuration.
 |------|------|
 | Agent & tools | `src/lib/ai/` |
 | Chat API | `src/app/api/chat/route.ts` |
+| Issue reports API | `src/app/api/chat/report/route.ts` (see [chat history & issue reports](./AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md)) |
+| Local chat history | `src/lib/ai/chat-history.ts` |
 | Chat UI | `src/components/ai-assistant/` |
 | Charts & tables | `src/components/ai-assistant/viz/` |
 | Site integration | `src/app/layout.tsx` (`AiAssistantProvider`) |
@@ -231,7 +259,7 @@ streamdown         — Markdown rendering in messages
 ## Possible future extensions
 
 - Code interpreter for ad-hoc analysis of uploaded spreadsheets  
-- Conversation persistence or export  
+- Conversation export (local persistence shipped — see [chat history & issue reports](./AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md))  
 - Analytics on common questions  
 - CMS-driven suggestion copy  
 - Additional chart types or map snippets in replies  

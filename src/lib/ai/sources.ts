@@ -17,8 +17,10 @@ export function indicatorSource(slug: string, name: string): GiraiSource {
   };
 }
 
-// Evidence has no dedicated on-site page in production, so link straight to the
-// item's real external source URL (its `link`, falling back to the Drive mirror).
+// Link straight to the item's real external source URL (its `link`, falling
+// back to the Drive mirror). /evidence/{itemId} exists, but it is the
+// researcher validation view (ADR 0007), not a public page — see
+// resolveSitePath in ./site-routes.
 export function evidenceSource(title: string, url: string): GiraiSource {
   return {
     label: title.length > 60 ? `${title.slice(0, 57)}…` : title,

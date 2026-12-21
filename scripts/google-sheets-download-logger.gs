@@ -1,13 +1,20 @@
 /**
- * GIRAI — Download logger (Google Apps Script)
+ * GIRAI — Download logger & chat issue reports (Google Apps Script)
  * ------------------------------------------------------------------
- * Receives POSTs from the site's /api/data-download route (via the
- * GOOGLE_SHEETS_WEB_APP_URL env var) and appends one row to the correct
- * spreadsheet, chosen by `assetType`:
+ * Receives POSTs from the site (via the GOOGLE_SHEETS_WEB_APP_URL env var)
+ * and appends one row to the correct spreadsheet.
  *
- *   assetType "report"      -> Report Downloads sheet
- *   assetType "data"        -> Dataset Downloads sheet
- *   assetType "methodology" -> Methodology Downloads sheet
+ * Downloads, from /api/data-download, are routed by `assetType`:
+ *
+ *   assetType "report"      -> Report Downloads sheet, "Submissions" tab
+ *   assetType "data"        -> Dataset Downloads sheet, "Submissions" tab
+ *   assetType "methodology" -> Methodology Downloads sheet, "Submissions" tab
+ *
+ * GIRAI Assistant issue reports, from /api/chat/report, are sent with
+ * `type: "chat_issue"`:
+ *
+ *   type "chat_issue"       -> Report Downloads sheet, "Chat issues" tab
+ *                              (tab and header row created on first report)
  *
  * HOW TO DEPLOY
  * ------------------------------------------------------------------
@@ -55,6 +62,11 @@ var HEADERS = [
 function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
+
+    if (data.type === CHAT_ISSUE_TYPE) {
+      return logChatIssue(data);
+    }
+
     var spreadsheetId = SHEET_IDS[data.assetType];
 
     if (!spreadsheetId) {
@@ -99,6 +111,72 @@ function ensureTrailingHeaders(sheet) {
       sheet.getRange(1, i + 1).setValue(HEADERS[i]);
     }
   }
+}
+
+// ------------------------------------------------------------------
+// GIRAI Assistant issue reports ("Report issue" in the chat)
+// ------------------------------------------------------------------
+
+var CHAT_ISSUE_TYPE = "chat_issue";
+var CHAT_ISSUES_TAB_NAME = "Chat issues";
+
+// Header label and the JSON field /api/chat/report sends for each column.
+var CHAT_ISSUE_COLUMNS = [
+  ["Timestamp (UTC)", "timestamp"],
+  ["Category", "category"],
+  ["Description", "description"],
+  ["Page URL", "pageUrl"],
+  ["Chat ID", "chatId"],
+  ["Chat title", "chatTitle"],
+  ["Reported message role", "reportedMessageRole"],
+  ["Reported message", "reportedMessage"],
+  ["Transcript (recent turns)", "transcript"],
+  ["User agent", "userAgent"],
+];
+
+// Google Sheets rejects cells longer than 50,000 characters.
+var MAX_CELL_CHARS = 49000;
+
+function logChatIssue(data) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sheet = getChatIssuesSheet();
+    sheet.appendRow(
+      CHAT_ISSUE_COLUMNS.map(function (column) {
+        return toPlainTextCell(data[column[1]]);
+      })
+    );
+    return jsonOut({ ok: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getChatIssuesSheet() {
+  var ss = SpreadsheetApp.openById(SHEET_IDS.report);
+  var sheet =
+    ss.getSheetByName(CHAT_ISSUES_TAB_NAME) || ss.insertSheet(CHAT_ISSUES_TAB_NAME);
+  if (sheet.getLastRow() === 0) {
+    var headers = CHAT_ISSUE_COLUMNS.map(function (column) {
+      return column[0];
+    });
+    sheet.appendRow(headers);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, headers.length).setFontWeight("bold");
+  }
+  return sheet;
+}
+
+// Report text is user-supplied: store it as plain text. Values starting with
+// = + - @ (or a tab / line break) would otherwise be evaluated as formulas,
+// so prefix them with an apostrophe.
+function toPlainTextCell(value) {
+  var text = value == null ? "" : String(value);
+  if (text.length > MAX_CELL_CHARS) {
+    text = text.slice(0, MAX_CELL_CHARS) + "…";
+  }
+  return /^[=+\-@\t\r\n]/.test(text) ? "'" + text : text;
 }
 
 // Lets you sanity-check the deployment by visiting the /exec URL in a browser.

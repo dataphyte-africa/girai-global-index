@@ -113,6 +113,7 @@ In the **current Firebase setup**:
 | `GOOGLE_SHEETS_SHEET_NAME` | Config | Tab name (`Submissions`) | apphosting.yaml |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | **Secret** | Google Sheets write access | Secret Manager / `.env.local` |
 | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | **Secret** | Google Sheets write access | Secret Manager / `.env.local` |
+| `GOOGLE_SHEETS_CHAT_ISSUES_WEB_APP_URL` | Optional **secret** | Override only. AI-assistant issue reports go through `GOOGLE_SHEETS_WEB_APP_URL` by default, to the "Chat issues" tab ([setup](AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md)) | optional |
 | `DOWNLOAD_FIRST_REPORT_PATH` etc. | Config | Public URLs of report/dataset downloads (GCS) | apphosting.yaml |
 | `DOWNLOAD_SECOND_DATA_PATH` | Unused | No longer read: the 2026 dataset is always served from `/downloads/GIRAI_2026_dataset.xlsx` (see Section 7). Can be removed from apphosting.yaml / Vercel. | apphosting.yaml |
 | `NEXT_PUBLIC_SITE_URL` | Config | Canonical site URL (for citations/SEO) | env |
@@ -250,6 +251,7 @@ pnpm lint             # code linting
 | [`docs/tech-stack-and-infrastructure.md`](tech-stack-and-infrastructure.md) | Full technical architecture |
 | [`docs/SANITY-CMS-INTEGRATION.md`](SANITY-CMS-INTEGRATION.md) | How the CMS is wired up |
 | [`docs/AI-ASSISTANT-TECH-STACK.md`](AI-ASSISTANT-TECH-STACK.md) | AI assistant design & OpenAI setup |
+| [`docs/AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md`](AI-ASSISTANT-CHAT-HISTORY-AND-ISSUE-REPORTS.md) | Assistant chat history & “Report issue” setup |
 | [`apphosting.yaml`](../apphosting.yaml) | Live hosting config & environment variables |
 | [`.env.local.example`](../.env.local.example) | Template of all required env variables |
 | `docs/adr/` | Architectural decision records |
