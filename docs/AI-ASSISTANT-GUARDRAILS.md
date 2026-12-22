@@ -56,6 +56,12 @@ The guardrails live in three layers, and the layering itself is the most reusabl
 
 **Why:** fabricated links 404 for real users and are among the most common and most visible hallucinations.
 
+**Backstop in code (Dec 2026):** the prompt alone did not hold. On "how does Latin America rank in the GIRAI?", the Sources entries "Regions – South and Central America", "Regions – Caribbean", "Dimensions – AI Use in Public Service" and "Dimensions – Trust and Safety" 404ed. `get_averages` returned no sources for the LATAM grouping, so the model wrote those links itself. The link check only validated hrefs starting with `/`. An absolute URL (`https://www.globalcenter.ai/regions/caribbean`) or a dot-relative one (`./regions/caribbean`) went out as written and missed the page. Now:
+- `get_averages` cites the regions a grouping spans and the dimensions it leads with.
+- `toSitePath` (`src/lib/ai/site-routes.ts`) turns those forms back into site paths before validation.
+- `resolveSitePath` matches regions and dimensions by name or alias. A region with no page of its own (a subregion, "Latin America") links its parent region or the `/regions` overview.
+- `scripts/verify-assistant-links.ts` (section c) renders every region and dimension link in every such form and checks the result against the pages' own `generateStaticParams`.
+
 ### 1.7 Web search with one job, subordinate to the dataset
 
 **Pattern:** If the bot has web search, scope it to a single purpose (here: post-publication developments), and pre-empt the two abuse routes:

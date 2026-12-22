@@ -10,8 +10,8 @@ import {
 import type { ScoreAggregates } from "@/lib/girai/types";
 import { resolveStatScope } from "@/lib/girai/statistics";
 import { DIMENSIONS, PILLARS } from "@/data/2026/taxonomy";
-import { regionSource } from "../sources";
-import type { GiraiToolResult } from "../types";
+import { dimensionSource, mergeSources, regionSource } from "../sources";
+import type { GiraiSource, GiraiToolResult } from "../types";
 import { resolveRegion, resolveSubregion } from "../utils";
 
 import type { CountryRanking } from "@/lib/girai/types";
@@ -114,6 +114,21 @@ function compareToGlobal(agg: ScoreAggregates) {
 }
 
 /**
+ * Pages for what an averages answer names: the scoped region(s) and the
+ * dimensions furthest above and below the global mean. Without them the model
+ * writes these links itself, and its guesses 404.
+ */
+function averagesSources(
+  regions: string[],
+  vsGlobal: ReturnType<typeof compareToGlobal>
+): GiraiSource[] {
+  const dims = [vsGlobal.strongestVsGlobal, vsGlobal.weakestVsGlobal]
+    .filter((d) => d !== null)
+    .map((d) => dimensionSource(d.slug, d.name));
+  return mergeSources(Array.from(new Set(regions)).map(regionSource), dims);
+}
+
+/**
  * Precomputed score averages — the assistant is forbidden from averaging
  * country scores manually, so without this tool "what's the global average?"
  * and "how do low-income countries perform on average?" were unanswerable.
@@ -166,9 +181,10 @@ export const getAveragesTool = tool({
     const countries = getAllCountries().filter((c) => c.girai !== null);
 
     if (input.scope === "global") {
+      const data = shape("Global", getGlobalAverages(), countries);
       return {
-        data: shape("Global", getGlobalAverages(), countries),
-        sources: [],
+        data,
+        sources: averagesSources([], data.vsGlobal),
         visualization: "analysis",
       };
     }
@@ -185,12 +201,15 @@ export const getAveragesTool = tool({
         };
       }
       const members = scope.countries.filter((c) => c.girai !== null);
+      const data = shape(scope.label, computeAggregates(members), members);
       return {
-        data: {
-          ...shape(scope.label, computeAggregates(members), members),
-          ...(scope.note ? { grouping: scope.note } : {}),
-        },
-        sources: [],
+        data: { ...data, ...(scope.note ? { grouping: scope.note } : {}) },
+        // A grouping has no page; cite the GIRAI regions it spans (LATAM:
+        // South and Central America and the Caribbean).
+        sources: averagesSources(
+          members.map((c) => c.region),
+          data.vsGlobal
+        ),
         visualization: "analysis",
       };
     }
@@ -208,6 +227,7 @@ export const getAveragesTool = tool({
       const members = countries.filter(
         (c) => getCountrySubregion(c) === found.subregion
       );
+      const vsGlobal = compareToGlobal(computeAggregates(members));
       return {
         data: {
           found: true,
@@ -223,9 +243,9 @@ export const getAveragesTool = tool({
           rankAmongSubregions: found.globalRank,
           tiers: tierCounts(members),
           globalGirai: getGlobalAverages().girai,
-          vsGlobal: compareToGlobal(computeAggregates(members)),
+          vsGlobal,
         },
-        sources: [regionSource(found.region)],
+        sources: averagesSources([found.region], vsGlobal),
         visualization: "analysis",
       };
     }
@@ -239,13 +259,14 @@ export const getAveragesTool = tool({
           sources: [],
         };
       }
+      const data = shape(
+        region,
+        agg,
+        countries.filter((c) => c.region === region)
+      );
       return {
-        data: shape(
-          region,
-          agg,
-          countries.filter((c) => c.region === region)
-        ),
-        sources: [regionSource(region)],
+        data,
+        sources: averagesSources([region], data.vsGlobal),
         visualization: "analysis",
       };
     }
@@ -273,13 +294,14 @@ export const getAveragesTool = tool({
         sources: [],
       };
     }
+    const data = shape(
+      group,
+      byIncome[group],
+      countries.filter((c) => c.incomeGroup === group)
+    );
     return {
-      data: shape(
-        group,
-        byIncome[group],
-        countries.filter((c) => c.incomeGroup === group)
-      ),
-      sources: [],
+      data,
+      sources: averagesSources([], data.vsGlobal),
       visualization: "analysis",
     };
   },

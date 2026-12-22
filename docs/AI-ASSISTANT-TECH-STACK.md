@@ -2,6 +2,8 @@
 
 A high-level summary of how the on-site AI research assistant is built, for stakeholders and technical partners.
 
+> **Offline since Dec 2026** (awaiting GCG sign-off). The assistant sits behind the `AI_ASSISTANT_ENABLED` code constant in `src/lib/ai/feature-flag.ts`. For the one-step re-enable, see [AI-ASSISTANT-ENABLE-DISABLE.md](./AI-ASSISTANT-ENABLE-DISABLE.md).
+
 ---
 
 ## What it does
@@ -220,6 +222,7 @@ Separately, the written summaries on country pages are generated **once, during 
 ## Security & operations
 
 - **API keys** (`OPENAI_API_KEY`, `OPENAI_VECTOR_STORE_ID`) live in server environment variables only—never exposed to the browser.  
+- **On/off switch:** the `AI_ASSISTANT_ENABLED` constant in `src/lib/ai/feature-flag.ts` (a code change, not an env variable). While it is `false`, the launcher is hidden and `/api/chat` and `/api/chat/report` return 404. See [AI-ASSISTANT-ENABLE-DISABLE.md](./AI-ASSISTANT-ENABLE-DISABLE.md).
 - **`/api/chat`** applies basic **rate limiting** (per IP) and caps conversation history length.  
 - Tools read **static JSON only**; there is no arbitrary database or file access from the model.  
 - The default model (`gpt-5.1`) and vector store ID can be overridden via `GIRAI_ASSISTANT_MODEL` and `OPENAI_VECTOR_STORE_ID`.
@@ -239,6 +242,8 @@ See `.env.local.example` for required configuration.
 | Chat UI | `src/components/ai-assistant/` |
 | Charts & tables | `src/components/ai-assistant/viz/` |
 | Site integration | `src/app/layout.tsx` (`AiAssistantProvider`) |
+| On/off flag | `src/lib/ai/feature-flag.ts` |
+| Assistant link rules | `src/lib/ai/site-routes.ts`, `src/lib/ai/pdf-sources.ts`; checked by `scripts/verify-assistant-links.ts` |
 
 ---
 

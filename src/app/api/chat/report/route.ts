@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { AI_ASSISTANT_ENABLED } from "@/lib/ai/feature-flag";
 import {
   ISSUE_CATEGORIES,
   ISSUE_LIMITS,
@@ -115,6 +116,11 @@ function json(body: Record<string, unknown>, status: number) {
 }
 
 export async function POST(request: Request) {
+  // The assistant is offline: answer as if the route did not exist.
+  if (!AI_ASSISTANT_ENABLED) {
+    return new Response(null, { status: 404 });
+  }
+
   const ip =
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   if (!checkRateLimit(ip)) {
