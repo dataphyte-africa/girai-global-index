@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { usePathname } from "next/navigation";
+import { AI_ASSISTANT_ENABLED } from "@/lib/ai/feature-flag";
 import { AiChatFullscreen } from "./ai-chat-fullscreen";
 import { AiLauncherButton } from "./ai-launcher-button";
 
@@ -33,7 +34,8 @@ export function AiAssistantProvider({
   return (
     <AiAssistantContext.Provider value={{ open, setOpen }}>
       {children}
-      {!isStudio && (
+      {/* Offline while AI_ASSISTANT_ENABLED is false (see feature-flag). */}
+      {AI_ASSISTANT_ENABLED && !isStudio && (
         <>
           <AiLauncherButton onClick={() => setOpen(true)} ref={launcherRef} />
           <AiChatFullscreen onOpenChange={handleOpenChange} open={open} />

@@ -7,6 +7,7 @@ import {
   type UIMessage,
 } from "ai";
 import { giraiAgent } from "@/lib/ai/agent";
+import { AI_ASSISTANT_ENABLED } from "@/lib/ai/feature-flag";
 import { isHiddenSourcePart } from "@/lib/ai/pdf-sources";
 import { screenRequest } from "@/lib/ai/topic-guard";
 import { captureServerException } from "@/lib/analytics/server";
@@ -32,6 +33,11 @@ function checkRateLimit(ip: string): boolean {
 }
 
 export async function POST(req: Request) {
+  // The assistant is offline: answer as if the route did not exist.
+  if (!AI_ASSISTANT_ENABLED) {
+    return new Response(null, { status: 404 });
+  }
+
   if (!process.env.OPENAI_API_KEY) {
     return new Response(
       JSON.stringify({ error: "AI assistant is not configured." }),

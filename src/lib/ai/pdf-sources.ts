@@ -1,5 +1,5 @@
 import { REPORT_2026_LANGUAGE_FILES } from "@/lib/data-download/config";
-import { resolveSitePath } from "./site-routes";
+import { resolveSitePath, toSitePath } from "./site-routes";
 import type { GiraiSource } from "./types";
 
 /**
@@ -17,7 +17,10 @@ import type { GiraiSource } from "./types";
  * - Third-party PDFs are kept: evidence items and web results are often an
  *   official government PDF, and those are the source being cited.
  * - Site paths must resolve to a real page (see resolveSitePath); others lose
- *   their link rather than 404.
+ *   their link rather than 404. That includes site links not written
+ *   root-relative ("./regions/x", "https://www.global-index.ai/regions/x",
+ *   "https://www.globalcenter.ai/dimensions/x" — see toSitePath), which are
+ *   rendered root-relative.
  */
 
 const MAIN_DOWNLOAD_PDFS: Record<string, { href: string; label: string }> = {
@@ -51,7 +54,12 @@ const MAIN_DOWNLOAD_PDFS: Record<string, { href: string; label: string }> = {
   },
 };
 
-const GIRAI_HOSTS = ["globalcenter.ai", "girai.global", "global.responsible.ai"];
+const GIRAI_HOSTS = [
+  "global-index.ai",
+  "globalcenter.ai",
+  "girai.global",
+  "global.responsible.ai",
+];
 const GIRAI_PATH_MARKER = "girai-global-index-downloads";
 
 /** "regional brief", or a brief named as GIRAI's own. */
@@ -76,10 +84,11 @@ export function classifyHref(rawHref: string): LinkDecision {
   const href = rawHref.trim();
   if (!href) return { action: "unlink" };
 
-  if (href.startsWith("/") && !href.startsWith("//")) {
-    const path = href.split(/[?#]/)[0];
+  const sitePath = toSitePath(href);
+  if (sitePath !== null) {
+    const path = sitePath.split(/[?#]/)[0];
     if (/\.pdf$/i.test(path)) return pdfDecision(path, true);
-    const resolved = resolveSitePath(href);
+    const resolved = resolveSitePath(sitePath);
     if (!resolved) return { action: "unlink" };
     return resolved === href
       ? { action: "keep", href }

@@ -11,8 +11,15 @@
  * (b) Every internal URL the assistant can produce — tool sources, card links,
  *     instruction examples — resolves to a real src/app route with a valid
  *     slug and case.
+ * (c) Every region and dimension link, in every form the model writes it
+ *     (root-relative, on the production or another GIRAI host, ./ or ../,
+ *     singular section, by name), renders as a root-relative link to a page
+ *     the region / dimension route's own generateStaticParams builds — through
+ *     the markdown sanitizer, the link renderer, the Sources drawer and the
+ *     tool Sources footer. Regions without a page link the closest real one.
  */
 import { existsSync, readdirSync } from "node:fs";
+import Module from "node:module";
 import path from "node:path";
 import { DIMENSIONS, INDICATORS } from "@/data/2026/taxonomy";
 import {
@@ -212,10 +219,11 @@ const proseCases: Array<{
     exact: "[Norway](/countries/NOR)",
   },
   {
-    name: "non-existent site paths unlinked",
+    name: "non-existent site paths unlinked, a subregion links its region",
     input:
       "[South America](/subregions/south-america), [Item](/evidence/NGA-1:framework:1), [Asia](/regions/Asia and Oceania), [X](/indicators/not-real), [Y](/download/report/2025)",
-    exact: "South America, Item, [Asia](/regions/Asia and Oceania), X, Y",
+    exact:
+      "[South America](/regions/south-and-central-america), Item, [Asia](/regions/Asia and Oceania), X, Y",
   },
   {
     name: "code fences untouched",
@@ -561,10 +569,11 @@ check("footer keeps site, report, methodology and evidence sources", [
   "/download/report/2026",
   "https://www.ncc.gov.ng/docs/national-ai-strategy.pdf",
   "/download/report/2024",
+  "/regions/south-and-central-america",
 ].every((h) => footerHrefs.includes(h)), footerHrefs);
 check(
   "footer drops brief PDFs and dead paths",
-  footer.length === 8 &&
+  footer.length === 9 &&
     !footer.some((s) => /brief|subregions|\.pdf$/i.test(s.href) && s.kind !== "evidence"),
   footer
 );
@@ -708,11 +717,8 @@ function checkRouteTable() {
 
   // Deliberately rejected.
   for (const bad of [
-    "/subregions/south-america",
-    "/regions/Asia%20and%20Oceania",
-    "/regions/south-america",
     "/indicators/Gender-Equality",
-    "/dimensions/trust-and-safety",
+    "/dimensions/not-a-dimension",
     "/download/report/2025",
     "/download/dataset/2026",
     "/download/data",
@@ -866,6 +872,11 @@ async function checkToolLinks() {
   console.log(
     `   ${links.length} links from tool runs (${internal} internal, ${external} external)`
   );
+  for (const l of links) {
+    if (/^\/(?:regions|dimensions)\//.test(l.href)) {
+      emittedRegionDimensionLinks.push({ href: l.href, via: `${l.tool} ${l.via}` });
+    }
+  }
   check(
     "every tool-produced link is a valid route or kept external URL",
     bad.size === 0,
@@ -923,10 +934,236 @@ function checkInstructions() {
   for (const r of REGION_SLUGS) {
     check(`instructions list /regions/${r}`, text.includes(`/regions/${r}`));
   }
+  for (const m of text.matchAll(/\/(?:regions|dimensions)\/[a-z0-9-]+/g)) {
+    emittedRegionDimensionLinks.push({ href: m[0], via: "instructions" });
+  }
   check(
     "instructions forbid citing PDF files / regional briefs",
     /Never cite a file/.test(text) && /regional brief/i.test(text)
   );
+}
+
+
+/* ========================================================================== */
+/* (c) Region and dimension links vs the real pages                           */
+/* ========================================================================== */
+
+// Region / dimension hrefs that tools and instructions hand the model.
+const emittedRegionDimensionLinks: Array<{ href: string; via: string }> = [];
+
+type Pages = { regions: Set<string>; dimensions: Set<string> };
+
+/**
+ * The slugs the region and dimension pages prerender, from their own
+ * generateStaticParams. The pages import Sanity (server-only, env) at module
+ * load, which generateStaticParams does not use, so both are stubbed.
+ */
+async function loadPages(): Promise<Pages> {
+  const m = Module as unknown as { _load: (req: string, ...rest: unknown[]) => unknown };
+  const load = m._load;
+  m._load = (req, ...rest) => (req === "server-only" ? {} : load(req, ...rest));
+  process.env.NEXT_PUBLIC_SANITY_PROJECT_ID ??= "verify";
+  process.env.NEXT_PUBLIC_SANITY_DATASET ??= "verify";
+  // checkChatHistory's window stub would make Next's modules think they are
+  // in a browser.
+  const g = globalThis as { window?: unknown };
+  const win = g.window;
+  delete g.window;
+  try {
+    const regionPage = await import("@/app/regions/[slug]/page");
+    const dimensionPage = await import("@/app/dimensions/[slug]/page");
+    const slugs = async (fn: () => unknown) =>
+      new Set(((await fn()) as Array<{ slug: string }>).map((p) => p.slug));
+    return {
+      regions: await slugs(regionPage.generateStaticParams),
+      dimensions: await slugs(dimensionPage.generateStaticParams),
+    };
+  } finally {
+    m._load = load;
+    g.window = win;
+  }
+}
+
+/** True when href is root-relative and lands on a prerendered page (or /regions). */
+function isRealPage(href: string, pages: Pages): boolean {
+  const pathname = href.split(/[?#]/)[0];
+  if (pathname === "/regions") return appRouteExists("regions");
+  const m = /^\/(regions|dimensions)\/([^/]+)$/.exec(pathname);
+  if (!m) return false;
+  return (m[1] === "regions" ? pages.regions : pages.dimensions).has(m[2]);
+}
+
+/** The hrefs the model has been seen to write for one site path. */
+function writtenForms(sitePath: string): string[] {
+  const [, section, slug] = sitePath.split("/");
+  return [
+    sitePath,
+    `${sitePath}/`,
+    `/${section}/${slug.toUpperCase()}`,
+    `/${section.replace(/s$/, "")}/${slug}`,
+    `.${sitePath}`,
+    `..${sitePath}`,
+    `../..${sitePath}`,
+    `https://www.global-index.ai${sitePath}`,
+    `https://global-index.ai${sitePath}`,
+    `http://www.global-index.ai${sitePath}`,
+    `www.global-index.ai${sitePath}`,
+    `//www.global-index.ai${sitePath}`,
+    `https://girai.global${sitePath}`,
+    `https://www.globalcenter.ai${sitePath}`,
+    `https://globalcenter.ai${sitePath}?ref=assistant`,
+  ];
+}
+
+const pathOnly = (href: string) => href.split(/[?#]/)[0];
+
+/**
+ * Checks one written href through every place an assistant link is shown:
+ * the markdown sanitizer + link renderer (classifyHref), the web Sources
+ * drawer (toDisplayableSourceUrl) and the tool Sources footer
+ * (filterDisplayableSources). Each must render `expected` root-relative.
+ */
+function checkRendered(written: string, expected: string, pages: Pages, kind: GiraiSource["kind"]) {
+  const label = "Label";
+  const decision = classifyHref(written);
+  const rendered = decision.action === "unlink" ? null : decision.href;
+  check(
+    `renderer: ${written} → ${expected}`,
+    rendered !== null && pathOnly(rendered) === expected && isRealPage(rendered, pages),
+    decision
+  );
+  const prose = md(`- [${label}](${written})`);
+  const proseHref = /\]\(([^)]*)\)/.exec(prose)?.[1] ?? null;
+  check(
+    `sanitizer: ${written} → ${expected}`,
+    proseHref !== null && pathOnly(proseHref) === expected && isRealPage(proseHref, pages),
+    prose
+  );
+  const footer = filterDisplayableSources([{ label, href: written, kind }]);
+  check(
+    `sources footer: ${written} → ${expected}`,
+    footer.length === 1 &&
+      pathOnly(footer[0].href) === expected &&
+      !footer[0].external &&
+      isRealPage(footer[0].href, pages),
+    footer
+  );
+  if (/^https?:\/\//.test(written)) {
+    const drawer = toDisplayableSourceUrl(written, label);
+    check(
+      `sources drawer: ${written} → ${expected}`,
+      drawer !== null && pathOnly(drawer.href) === expected && isRealPage(drawer.href, pages),
+      drawer
+    );
+  }
+}
+
+async function checkRegionDimensionLinks() {
+  section("Region and dimension links vs the pages' generateStaticParams");
+  const pages = await loadPages();
+  check("region page prerenders every region", pages.regions.size === getRegions().length, [...pages.regions]);
+  check("dimension page prerenders every dimension", pages.dimensions.size === DIMENSIONS.length, [...pages.dimensions]);
+  check(
+    "REGION_SLUGS (client list) matches the region page's static params",
+    JSON.stringify([...REGION_SLUGS].sort()) === JSON.stringify([...pages.regions].sort()),
+    { listed: REGION_SLUGS, pages: [...pages.regions] }
+  );
+  const before = passed + failures.length;
+
+  // Every region and dimension page, in every written form.
+  for (const slug of pages.regions) {
+    for (const w of writtenForms(`/regions/${slug}`)) checkRendered(w, `/regions/${slug}`, pages, "region");
+  }
+  for (const slug of pages.dimensions) {
+    for (const w of writtenForms(`/dimensions/${slug}`)) checkRendered(w, `/dimensions/${slug}`, pages, "dimension");
+  }
+
+  // By name: region names, dimension names and taxonomy aliases.
+  for (const region of getRegions()) {
+    checkRendered(`/regions/${encodeURIComponent(region)}`, `/regions/${regionToSlug(region)}`, pages, "region");
+  }
+  for (const d of DIMENSIONS) {
+    for (const name of [d.name, ...d.aliases]) {
+      const slugged = name.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      checkRendered(`/dimensions/${slugged}`, `/dimensions/${d.slug}`, pages, "dimension");
+      checkRendered(`https://www.global-index.ai/dimensions/${slugged}`, `/dimensions/${d.slug}`, pages, "dimension");
+    }
+  }
+
+  // Regions named without a page of their own link the closest real page:
+  // a subregion its parent region, anything else the regions overview.
+  for (const { region, subregion } of getSubregions()) {
+    const expected = `/regions/${regionToSlug(region)}`;
+    checkRendered(`/regions/${regionToSlug(subregion)}`, expected, pages, "region");
+    checkRendered(`/subregions/${regionToSlug(subregion)}`, expected, pages, "region");
+  }
+  for (const w of [
+    "/regions/latin-america",
+    "/regions/latam",
+    "/regions/latin-america-and-the-caribbean",
+    "https://www.global-index.ai/regions/latin-america",
+    "/regions/mena",
+    "/regions/global-south",
+  ]) {
+    checkRendered(w, "/regions", pages, "region");
+  }
+  check(
+    "an unknown dimension is unlinked, not sent to a 404",
+    classifyHref("/dimensions/not-a-dimension").action === "unlink" &&
+      classifyHref("https://www.global-index.ai/dimensions/not-a-dimension").action === "unlink"
+  );
+  check(
+    "other globalcenter.ai pages stay external",
+    classifyHref("https://www.globalcenter.ai/news").action === "keep"
+  );
+
+  // The reported answer ("how does latin america rank in the GIRAI?"): the
+  // four Sources entries that 404ed, in each form the model may have used.
+  const reported: Array<[string, string]> = [
+    ["Regions – South and Central America", "/regions/south-and-central-america"],
+    ["Regions – Caribbean", "/regions/caribbean"],
+    ["Dimensions – AI Use in Public Service", "/dimensions/ai-use-public-service"],
+    ["Dimensions – Trust and Safety", "/dimensions/trust-safety"],
+  ];
+  for (const form of [0, 4, 5, 7, 12, 13]) {
+    const lines = reported.map(([label, p]) => `- [${label}](${writtenForms(p)[form]})`);
+    const out = md(["Latin America sits slightly below the global average.", "", "**Sources**", "", ...lines].join("\n"));
+    check(
+      `reported LATAM Sources (${writtenForms("/regions/x")[form]}) all link real pages`,
+      reported.every(([label, p]) => out.includes(`[${label}](${p})`)),
+      out
+    );
+  }
+
+  // The tool behind that answer hands the model these pages, so it does not
+  // have to write the links itself.
+  const latam = (await run("get_averages", getAveragesTool, { scope: "group", name: "LATAM" })) as {
+    data: { vsGlobal?: { strongestVsGlobal?: { slug: string }; weakestVsGlobal?: { slug: string } } };
+    sources: GiraiSource[];
+  };
+  const latamHrefs = latam.sources.map((s) => s.href);
+  const vs = latam.data.vsGlobal;
+  check(
+    "get_averages LATAM cites both regions and its strongest/weakest dimensions",
+    [
+      "/regions/south-and-central-america",
+      "/regions/caribbean",
+      `/dimensions/${vs?.strongestVsGlobal?.slug}`,
+      `/dimensions/${vs?.weakestVsGlobal?.slug}`,
+    ].every((h) => latamHrefs.includes(h)),
+    latamHrefs
+  );
+  emittedRegionDimensionLinks.push(...latamHrefs.map((href) => ({ href, via: "get_averages LATAM" })));
+
+  // Every region / dimension link a tool or the instructions hand the model
+  // is a prerendered page as written.
+  const dead = emittedRegionDimensionLinks.filter((l) => l.href !== pathOnly(l.href) || !isRealPage(l.href, pages));
+  check(
+    `every emitted region/dimension link is a prerendered page (${emittedRegionDimensionLinks.length} checked)`,
+    emittedRegionDimensionLinks.length > 0 && dead.length === 0,
+    dead.slice(0, 20)
+  );
+  console.log(`   ${passed + failures.length - before} region/dimension link checks`);
 }
 
 async function main() {
@@ -934,6 +1171,7 @@ async function main() {
   checkRouteTable();
   await checkToolLinks();
   checkInstructions();
+  await checkRegionDimensionLinks();
 
   console.log(`\n${passed} checks passed, ${failures.length} failed`);
   if (failures.length) {
